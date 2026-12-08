@@ -6,6 +6,8 @@ import DailyTarget from "../models/Sales/DailyTarget.js";
 import Zone from "../models/Zone.js";
 import User from "../models/User.js";
 
+const normalizeCentreName = (name) => String(name || "").trim().replace(/\s+/g, " ").toUpperCase();
+
 const getDailyAchievedForMonth = async (startDate, endDate) => {
     try {
         const result = await Payment.aggregate([
@@ -258,7 +260,7 @@ export const getCentreDailyTargetsOnly = async ({ startDate, endDate, date, cent
     const customTargetsByCentre = {};
     (monthCustomTargets || []).forEach(dt => {
         const cId = dt.centre?._id?.toString() || dt.centre?.toString();
-        const cName = dt.centre?.centreName?.trim().toUpperCase();
+        const cName = normalizeCentreName(dt.centre?.centreName);
         const dayNum = getDayOfMonthIST(dt.date);
         const amt = Number(dt.targetAmount);
         if (!isNaN(amt)) {
@@ -276,11 +278,11 @@ export const getCentreDailyTargetsOnly = async ({ startDate, endDate, date, cent
     const achievementMap = {};
     const dailyRaw = await getDailyAchievedForMonth(startOfMonth, endOfMonth);
     dailyRaw.forEach(d => {
-        const cName = d._id.centre?.trim().toUpperCase();
+        const cName = normalizeCentreName(d._id.centre);
         const dayNum = d._id.day;
         if (cName) {
             if (!achievementMap[cName]) achievementMap[cName] = {};
-            achievementMap[cName][dayNum] = d.totalExclGST || 0;
+            achievementMap[cName][dayNum] = (achievementMap[cName][dayNum] || 0) + (d.totalExclGST || 0);
         }
     });
 
@@ -391,7 +393,7 @@ export const getCentreDailyTargetsOnly = async ({ startDate, endDate, date, cent
     const computeCentreTargetsForMonth = (centreDoc) => {
         const cId = centreDoc._id?.toString();
         const cName = centreDoc.centreName?.trim() || "";
-        const cNameUpper = cName.toUpperCase();
+        const cNameUpper = normalizeCentreName(cName);
         const dayMap = achievementMap[cNameUpper] || {};
 
         const getManualBaseTarget = (d) => {
@@ -416,7 +418,7 @@ export const getCentreDailyTargetsOnly = async ({ startDate, endDate, date, cent
         }
 
         if (/dumdum/i.test(cName)) {
-            const shyamMap = achievementMap["SHYAMBAZAR "] || achievementMap["SHYAMBAZAR"] || {};
+            const shyamMap = achievementMap["SHYAMBAZAR"] || {};
             const dBase = (d) => Math.round(getManualBaseTarget(d) * 0.8);
             const sBase = (d) => getManualBaseTarget(d) - dBase(d);
 
@@ -594,6 +596,16 @@ export const getDailyCollectionReportData = async ({ query, user }) => {
     // Resolve Centre Names for filtering and active centres
     const allCentres = await Centre.find({}).select("centreName");
     const allCentreNames = allCentres.map(c => c.centreName);
+    const canonicalCentreMap = new Map();
+    allCentres.forEach(c => {
+        if (c.centreName) {
+            canonicalCentreMap.set(normalizeCentreName(c.centreName), c.centreName);
+        }
+    });
+    const resolveCanonicalCentre = (name) => {
+        if (!name) return name;
+        return canonicalCentreMap.get(normalizeCentreName(name)) || String(name).trim().replace(/\s+/g, " ");
+    };
 
     const rawRole = user?.role || "";
     const userRole = String(rawRole).toLowerCase().replace(/[\s\-_]+/g, "");
@@ -1607,7 +1619,10 @@ export const getDailyCollectionReportData = async ({ query, user }) => {
 
     const summary = reportData[0]?.summary?.[0] || { totalCollection: 0, transactionCount: 0 };
     const paymentMethods = reportData[0]?.paymentMethods || [];
-    const details = reportData[0]?.details || [];
+    const details = (reportData[0]?.details || []).map(d => ({
+        ...d,
+        centre: resolveCanonicalCentre(d.centre)
+    }));
 
     const inprocessCheques = {};
     const inprocessChequesBase = {};
@@ -1615,16 +1630,20 @@ export const getDailyCollectionReportData = async ({ query, user }) => {
     let inprocessChequeTotalBase = 0;
     (inprocessData[0]?.byCentre || []).forEach(item => {
         if (item._id) {
-            inprocessCheques[item._id] = item.totalInprocess || 0;
-            inprocessChequesBase[item._id] = item.totalInprocessBase || 0;
-            const isMidnapore = /phsps/i.test(item._id) && /midnapore|midnapur|medinipur/i.test(item._id);
+            const canonicalName = resolveCanonicalCentre(item._id);
+            inprocessCheques[canonicalName] = (inprocessCheques[canonicalName] || 0) + (item.totalInprocess || 0);
+            inprocessChequesBase[canonicalName] = (inprocessChequesBase[canonicalName] || 0) + (item.totalInprocessBase || 0);
+            const isMidnapore = /phsps/i.test(canonicalName) && /midnapore|midnapur|medinipur/i.test(canonicalName);
             if (!isMidnapore) {
                 inprocessChequeTotal += (item.totalInprocess || 0);
                 inprocessChequeTotalBase += (item.totalInprocessBase || 0);
             }
         }
     });
-    const inprocessChequeDetails = inprocessData[0]?.details || [];
+    const inprocessChequeDetails = (inprocessData[0]?.details || []).map(d => ({
+        ...d,
+        centre: resolveCanonicalCentre(d.centre)
+    }));
 
     // Calculate centre daily targets based strictly on user-entered targets for the month in IST
     const [year, monthNum, selectedDayNum] = selectedDateStr.split('-').map(Number);
@@ -1653,7 +1672,7 @@ export const getDailyCollectionReportData = async ({ query, user }) => {
     const customTargetsByCentre = {};
     (monthCustomTargets || []).forEach(dt => {
         const cId = dt.centre?._id?.toString() || dt.centre?.toString();
-        const cName = dt.centre?.centreName?.trim().toUpperCase();
+        const cName = normalizeCentreName(dt.centre?.centreName);
         const dayNum = getDayOfMonthIST(dt.date);
         const amt = Number(dt.targetAmount);
         if (!isNaN(amt)) {
@@ -1671,11 +1690,11 @@ export const getDailyCollectionReportData = async ({ query, user }) => {
     const achievementMap = {};
     const dailyRaw = await getDailyAchievedForMonth(startOfMonth, endOfMonth);
     dailyRaw.forEach(d => {
-        const cName = d._id.centre?.trim().toUpperCase();
+        const cName = normalizeCentreName(d._id.centre);
         const dayNum = d._id.day;
         if (cName) {
             if (!achievementMap[cName]) achievementMap[cName] = {};
-            achievementMap[cName][dayNum] = d.totalExclGST || 0;
+            achievementMap[cName][dayNum] = (achievementMap[cName][dayNum] || 0) + (d.totalExclGST || 0);
         }
     });
 
@@ -1792,7 +1811,7 @@ export const getDailyCollectionReportData = async ({ query, user }) => {
     const computeCentreTargetsForMonth = (centreDoc) => {
         const cId = centreDoc._id?.toString();
         const cName = centreDoc.centreName?.trim() || "";
-        const cNameUpper = cName.toUpperCase();
+        const cNameUpper = normalizeCentreName(cName);
         const dayMap = achievementMap[cNameUpper] || {};
 
         const getManualBaseTarget = (d) => {
@@ -1819,7 +1838,7 @@ export const getDailyCollectionReportData = async ({ query, user }) => {
 
         // Dumdum incorporates Shyambazar's targets and dynamic adjustments (shortfall & surplus amounts)
         if (/dumdum/i.test(cName)) {
-            const shyamMap = achievementMap["SHYAMBAZAR "] || achievementMap["SHYAMBAZAR"] || {};
+            const shyamMap = achievementMap["SHYAMBAZAR"] || {};
             // Dumdum 80% base target share, Shyambazar 20% base target share
             const dBase = (d) => Math.round(getManualBaseTarget(d) * 0.8);
             const sBase = (d) => getManualBaseTarget(d) - dBase(d);

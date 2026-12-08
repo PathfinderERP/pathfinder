@@ -23,6 +23,8 @@ const isPhspsMidnapore = (centre) => {
     return str.includes('phsps') && (str.includes('midnapore') || str.includes('midnapur') || str.includes('medinipur'));
 };
 
+const normalizeCentreName = (name) => String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+
 const DailyCollection = () => {
     const storedUser = localStorage.getItem("user");
     const currentUser = storedUser ? JSON.parse(storedUser) : null;
@@ -652,19 +654,20 @@ const DailyCollection = () => {
 
     const getInprocessChequeAmount = (centreName) => {
         if (!centreName || !inprocessCheques) return 0;
-        const cleanTarget = centreName.toLowerCase().trim();
+        const cleanTarget = normalizeCentreName(centreName);
+        let total = 0;
         for (const [k, v] of Object.entries(inprocessCheques)) {
-            if (k && k.toLowerCase().trim() === cleanTarget) {
-                return Number(v) || 0;
+            if (k && normalizeCentreName(k) === cleanTarget) {
+                total += Number(v) || 0;
             }
         }
-        return 0;
+        return total;
     };
 
     const getInprocessChequeItems = (centreName) => {
         if (!centreName || !inprocessChequeDetails || inprocessChequeDetails.length === 0) return [];
-        const cleanTarget = centreName.toLowerCase().trim();
-        return inprocessChequeDetails.filter(d => (d.centre || "").toLowerCase().trim() === cleanTarget);
+        const cleanTarget = normalizeCentreName(centreName);
+        return inprocessChequeDetails.filter(d => normalizeCentreName(d.centre) === cleanTarget);
     };
 
     const getActiveDateRangeLabel = () => {
@@ -747,16 +750,20 @@ const DailyCollection = () => {
                 const initialAcc = {};
                 targetCentres.forEach(c => {
                     if (c.centreName) {
-                        initialAcc[c.centreName] = { total: 0, totalWithoutGst: 0 };
+                        const existingKey = Object.keys(initialAcc).find(k => normalizeCentreName(k) === normalizeCentreName(c.centreName));
+                        if (!existingKey) {
+                            initialAcc[c.centreName] = { total: 0, totalWithoutGst: 0 };
+                        }
                     }
                 });
 
                 const aggregated = activeDetails.reduce((acc, curr) => {
                     const c = curr.centre || "N/A";
-                    if (targetCentreNamesSet && !targetCentreNamesSet.has(c.toLowerCase().trim())) {
+                    const normC = normalizeCentreName(c);
+                    if (targetCentreNamesSet && !targetCentreNamesSet.has(normC)) {
                         return acc;
                     }
-                    const key = Object.keys(acc).find(k => k.toLowerCase().trim() === c.toLowerCase().trim()) || c;
+                    const key = Object.keys(acc).find(k => normalizeCentreName(k) === normC) || c;
                     if (!acc[key]) acc[key] = { total: 0, totalWithoutGst: 0 };
                     acc[key][curr.paymentMethod] = (acc[key][curr.paymentMethod] || 0) + (curr.paidAmount || 0);
                     acc[key].total += (curr.paidAmount || 0);
@@ -1031,7 +1038,7 @@ const DailyCollection = () => {
             z.centres.forEach(c => {
                 const name = c && typeof c === 'object' ? c.centreName : null;
                 const id = c && typeof c === 'object' ? (c._id || c.id) : c;
-                if (name) zoneCentreNames.add(name.toLowerCase().trim());
+                if (name) zoneCentreNames.add(normalizeCentreName(name));
                 if (id) zoneCentreIds.add(id.toString().toLowerCase().trim());
             });
         }
@@ -1052,7 +1059,7 @@ const DailyCollection = () => {
         if (selectedZones.length === 0 && selectedCentres.length === 0) {
             return null; // All centres allowed
         }
-        return new Set(targetCentres.map(c => (c.centreName || "").toLowerCase().trim()).filter(Boolean));
+        return new Set(targetCentres.map(c => normalizeCentreName(c.centreName)).filter(Boolean));
     }, [targetCentres, selectedZones, selectedCentres]);
 
     // Course matchers
@@ -1106,7 +1113,7 @@ const DailyCollection = () => {
     const centreTotalsWithoutGst = React.useMemo(() => {
         const map = {};
         dailyDetails.forEach(curr => {
-            const c = curr.centre || "N/A";
+            const c = normalizeCentreName(curr.centre || "N/A");
             let itemWithoutGst = 0;
             if (curr.revenueWithoutGst !== undefined && curr.revenueWithoutGst !== null) {
                 itemWithoutGst = Number(curr.revenueWithoutGst);
@@ -1123,9 +1130,14 @@ const DailyCollection = () => {
 
     const isRedFlagCentre = React.useCallback((centreName) => {
         if (!centreName) return false;
-        const totalNoGst = centreTotalsWithoutGst[centreName] || 0;
-        const target = centreTargets[centreName] || 0;
-        return totalNoGst < target;
+        const norm = normalizeCentreName(centreName);
+        const totalNoGst = centreTotalsWithoutGst[norm] || 0;
+        let target = centreTargets[centreName];
+        if (target === undefined) {
+            const matchingKey = Object.keys(centreTargets).find(k => normalizeCentreName(k) === norm);
+            target = matchingKey ? centreTargets[matchingKey] : 0;
+        }
+        return totalNoGst < (target || 0);
     }, [centreTotalsWithoutGst, centreTargets]);
 
     // Filtered details that strictly respects ALL applied filters
@@ -1135,7 +1147,7 @@ const DailyCollection = () => {
         return dailyDetails.filter(d => {
             // Centre / Zone filter
             if (targetCentreNamesSet) {
-                const c = (d.centre || "").toLowerCase().trim();
+                const c = normalizeCentreName(d.centre);
                 if (!c || !targetCentreNamesSet.has(c)) return false;
             }
 
@@ -2019,16 +2031,20 @@ const DailyCollection = () => {
                                     const initialAcc = {};
                                     targetCentres.forEach(c => {
                                         if (c.centreName) {
-                                            initialAcc[c.centreName] = { total: 0, totalWithoutGst: 0 };
+                                            const existingKey = Object.keys(initialAcc).find(k => normalizeCentreName(k) === normalizeCentreName(c.centreName));
+                                            if (!existingKey) {
+                                                initialAcc[c.centreName] = { total: 0, totalWithoutGst: 0 };
+                                            }
                                         }
                                     });
 
                                     const aggregatedData = activeDetails.reduce((acc, curr) => {
                                         const c = curr.centre || "N/A";
-                                        if (targetCentreNamesSet && !targetCentreNamesSet.has(c.toLowerCase().trim())) {
+                                        const normC = normalizeCentreName(c);
+                                        if (targetCentreNamesSet && !targetCentreNamesSet.has(normC)) {
                                             return acc;
                                         }
-                                        const key = Object.keys(acc).find(k => k.toLowerCase().trim() === c.toLowerCase().trim()) || c;
+                                        const key = Object.keys(acc).find(k => normalizeCentreName(k) === normC) || c;
                                         if (!acc[key]) acc[key] = { total: 0, totalWithoutGst: 0 };
                                         acc[key][curr.paymentMethod] = (acc[key][curr.paymentMethod] || 0) + (curr.paidAmount || 0);
                                         acc[key].total += (curr.paidAmount || 0);

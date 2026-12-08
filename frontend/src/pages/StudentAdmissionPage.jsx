@@ -224,10 +224,9 @@ const StudentAdmissionPage = () => {
                     }
                 }
 
-                // Autofill Programme from student
+                // Autofill Programme from student (only sets formData.programme, NOT cFilters)
                 const studentProg = student.studentsDetails?.[0]?.programme || "CRP";
                 newData.programme = studentProg;
-                setCFilters(prevF => ({ ...prevF, programme: studentProg }));
 
                 // Autofill Batch from student
                 if (student.batches && student.batches.length > 0) {
@@ -313,7 +312,8 @@ const StudentAdmissionPage = () => {
                         boardId: initialBoard ? initialBoard._id : prev.boardId
                     }));
                     if (sData.studentsDetails[0].programme) {
-                        setCFilters(prevF => ({ ...prevF, programme: sData.studentsDetails[0].programme }));
+                        // Only update formData.programme, NOT cFilters.programme
+                        // The Course Filtering Engine should always start with "All" programmes
                     }
                     if (initialBoard) {
                         setSelectedBoard(initialBoard._id);
@@ -985,7 +985,6 @@ const StudentAdmissionPage = () => {
                                     value={formData.programme}
                                     onChange={(e) => {
                                         handleInputChange(e);
-                                        setCFilters(prev => ({ ...prev, programme: e.target.value }));
                                     }}
                                     className={`w-full border rounded-lg p-2 focus:outline-none focus:border-cyan-500 ${isDarkMode ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-gray-900'}`}
                                 >
